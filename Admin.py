@@ -618,6 +618,65 @@ with tab_pren:
         if categories.empty:
             st.warning("Crea prima almeno una categoria.")
         else:
+            # ---- prima di tutto: appuntamenti dal calendario ----
+            MANUALE_FC = "manuale"
+            ev_fc = None
+            eventi_fc = pd.DataFrame(columns=data.ICAL_COLUMNS)
+
+            if st.secrets.get("ical_url"):
+                if st.button("Ricarica calendario", key="fc_ical_reload"):
+                    data.load_ical_events.clear()
+
+                try:
+                    eventi_fc = data.load_ical_events()
+                except Exception as exc:
+                    st.error(f"Non riesco a leggere il calendario: {exc}")
+                    eventi_fc = pd.DataFrame(columns=data.ICAL_COLUMNS)
+
+                # nasconde gli appuntamenti già registrati come lezione privata
+                if not eventi_fc.empty and not lessons.empty:
+                    priv = lessons[lessons["mode"] == "privata"]
+                    gia = set(zip(priv["date"], priv["time"].astype(str).str[:5]))
+                    eventi_fc = eventi_fc[
+                        [
+                            (d, t) not in gia
+                            for d, t in zip(eventi_fc["date"], eventi_fc["time"])
+                        ]
+                    ]
+            else:
+                st.caption(
+                    "Per importare gli appuntamenti aggiungi il link del "
+                    "calendario nei secrets come `ical_url`."
+                )
+
+            if eventi_fc.empty:
+                st.info(
+                    "Nessun appuntamento da inserire dal calendario: "
+                    "inserisci la lezione a mano."
+                )
+            else:
+                def _label_ev_fc(i) -> str:
+                    if i == MANUALE_FC:
+                        return "— nessuno, inserisco a mano —"
+                    r = eventi_fc.loc[i]
+                    return (
+                        f"{_fmt_giorno(r['date'])} ore {r['time']} — "
+                        f"{r['titolo'] or '(senza titolo)'}"
+                    )
+
+                scelta_ev_fc = st.selectbox(
+                    "Appuntamento dal calendario",
+                    options=list(eventi_fc.index) + [MANUALE_FC],
+                    format_func=_label_ev_fc,
+                    key="fc_ical_evento",
+                )
+                if scelta_ev_fc != MANUALE_FC:
+                    ev_fc = eventi_fc.loc[scelta_ev_fc]
+                    if ev_fc["note"]:
+                        st.caption(f"Note: {ev_fc['note']}")
+
+            st.divider()
+
             noti_fc = pd.DataFrame(columns=["email", "name"])
             if not bookings.empty:
                 noti_fc = (
@@ -645,7 +704,11 @@ with tab_pren:
 
             sfx_fc = sel_fc.replace("@", "_").replace(".", "_")
 
-            con_data = st.checkbox("Conosco la data", value=True, key="fc_con_data")
+            # la data va chiesta solo se non arriva dal calendario
+            con_data = (
+                st.checkbox("Conosco la data", value=True, key="fc_con_data")
+                if ev_fc is None else True
+            )
 
             cat_private = categories[categories["mode"] == "privata"]
 
@@ -666,78 +729,29 @@ with tab_pren:
                 )
 
             # ---- date ----
-            if con_data:
+            if ev_fc is not None:
+                # ora modificabile; la chiave cambia con l'appuntamento
+                fc_time = st.time_input(
+                    "Ora", value=time.fromisoformat(ev_fc["time"]),
+                    step=timedelta(minutes=15),
+                    key=f"fc_ical_ora_{ev_fc['uid']}_{ev_fc['date']}",
+                )
+                giorni_fc = [ev_fc["date"]]
+                ora_fc = fc_time.strftime("%H:%M")
+            elif con_data:
                 ripeti_fc = st.radio(
                     "Quando",
-                    options=["singola", "settimanale", "date", "calendario"],
+                    options=["singola", "settimanale", "date"],
                     format_func=lambda m: {
                         "singola": "Una data",
                         "settimanale": "Ogni settimana",
                         "date": "Più date",
-                        "calendario": "📅 Dal calendario",
                     }[m],
                     horizontal=True,
-                    key="fc_ripeti",
+                    key="fc_quando",
                 )
 
-                if ripeti_fc == "calendario":
-                    giorni_fc = []
-                    fc_time = time(18, 30)
-
-                    if not st.secrets.get("ical_url"):
-                        st.info(
-                            "Aggiungi il link del calendario nei secrets come `ical_url`."
-                        )
-                    else:
-                        if st.button("Ricarica calendario", key="fc_ical_reload"):
-                            data.load_ical_events.clear()
-
-                        try:
-                            eventi_fc = data.load_ical_events()
-                        except Exception as exc:
-                            st.error(f"Non riesco a leggere il calendario: {exc}")
-                            eventi_fc = pd.DataFrame(columns=data.ICAL_COLUMNS)
-
-                        # nasconde gli appuntamenti già registrati come lezione privata
-                        if not eventi_fc.empty and not lessons.empty:
-                            priv = lessons[lessons["mode"] == "privata"]
-                            gia = set(zip(priv["date"], priv["time"].astype(str).str[:5]))
-                            eventi_fc = eventi_fc[
-                                [
-                                    (d, t) not in gia
-                                    for d, t in zip(eventi_fc["date"], eventi_fc["time"])
-                                ]
-                            ]
-
-                        if eventi_fc.empty:
-                            st.info("Nessun appuntamento da inserire.")
-                        else:
-                            def _label_ev_fc(i) -> str:
-                                r = eventi_fc.loc[i]
-                                return (
-                                    f"{_fmt_giorno(r['date'])} ore {r['time']} — "
-                                    f"{r['titolo'] or '(senza titolo)'}"
-                                )
-
-                            ev_idx_fc = st.selectbox(
-                                "Appuntamento",
-                                options=list(eventi_fc.index),
-                                format_func=_label_ev_fc,
-                                key="fc_ical_evento",
-                            )
-                            ev_fc = eventi_fc.loc[ev_idx_fc]
-                            if ev_fc["note"]:
-                                st.caption(f"Note: {ev_fc['note']}")
-
-                            # ora modificabile; la chiave cambia con l'appuntamento
-                            fc_time = st.time_input(
-                                "Ora", value=time.fromisoformat(ev_fc["time"]),
-                                step=timedelta(minutes=15),
-                                key=f"fc_ical_ora_{ev_fc['uid']}_{ev_fc['date']}",
-                            )
-                            giorni_fc = [ev_fc["date"]]
-
-                elif ripeti_fc == "date":
+                if ripeti_fc == "date":
                     opz_date = [
                         date.today() + timedelta(days=i) for i in range(-60, 366)
                     ]
@@ -1692,6 +1706,46 @@ with tab_rec:
             st.write("\n".join(f"- {f}" for f in fallite))
         return inviate
 
+    def _avvisa_fine_pacchetto(inviati, cat_id, saldi_prima):
+        """Invita a riacquistare chi, con questo invio, ha esaurito il pacchetto
+        di registrazioni (saldo passato da 1 a 0)."""
+        try:
+            if cat_id not in list(data.load_recording_packages()):
+                return
+        except Exception:
+            return
+        cat = categories[categories["category_id"] == cat_id]
+        if cat.empty:
+            return
+        c = cat.iloc[0]
+        prezzo = float(c["price_package"])
+        crediti = int(c["package_credits"])
+        if prezzo <= 0 or crediti <= 0:
+            return
+        link = f"{PAYPAL}/{prezzo:.2f}EUR" if PAYPAL else ""
+
+        avvisati, fallite = [], []
+        for email, nome in inviati:
+            if saldi_prima.get((data.norm_email(email), cat_id), 0) != 1:
+                continue
+            try:
+                mailer.send_package_finished(
+                    to=email, name=nome or email, categoria=c["name"],
+                    credits=crediti, price=prezzo, pay_link=link,
+                )
+                avvisati.append(nome or email)
+            except Exception as exc:
+                fallite.append(f"{nome or email}: {exc}")
+        if avvisati:
+            st.caption(
+                "Pacchetto terminato, mail di invito inviata a: "
+                + ", ".join(avvisati)
+            )
+        if fallite:
+            st.warning(
+                "Mail di fine pacchetto non inviata a: " + "; ".join(fallite)
+            )
+
     reg = None
 
     # ---------- carica il link ----------
@@ -2054,6 +2108,11 @@ with tab_rec:
                                                 f"Mail inviate, ma l'invio non è "
                                                 f"stato registrato sul foglio: {exc}"
                                             )
+                                        else:
+                                            if not non_scalare:
+                                                _avvisa_fine_pacchetto(
+                                                    inviati, cat_pos, saldo_di
+                                                )
 
                 else:
                     # ---------- invio manuale ----------
@@ -2135,6 +2194,11 @@ with tab_rec:
                                         f"Mail inviate, ma l'invio non è stato "
                                         f"registrato sul foglio: {exc}"
                                     )
+                                else:
+                                    if not non_scalare_altri:
+                                        _avvisa_fine_pacchetto(
+                                            inviati, cat_addebito, saldo_di
+                                        )
 
     # ---------- storico invii extra ----------
     st.divider()

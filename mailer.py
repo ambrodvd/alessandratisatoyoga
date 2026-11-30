@@ -5,6 +5,8 @@ from email.message import EmailMessage
 
 import streamlit as st
 
+APP_URL_DEFAULT = "https://alessandratisatoyoga.streamlit.app/"
+
 
 def _cfg() -> dict:
     """Legge e valida la configurazione email dai secrets."""
@@ -18,6 +20,19 @@ def _cfg() -> dict:
     if mancanti:
         raise RuntimeError(f"Configurazione email incompleta: {', '.join(mancanti)}")
     return cfg
+
+
+def _link_app(cfg: dict | None = None) -> str:
+    """Link dell'app di prenotazione: dai secrets se c'è, altrimenti quello fisso."""
+    return (cfg or _cfg()).get("app_url", APP_URL_DEFAULT)
+
+
+def _prenota() -> str:
+    """Frase standard con il link per prenotare, da mettere prima dei saluti."""
+    return (
+        "Per vedere le lezioni in programma e prenotare puoi usare questo link:\n\n"
+        f"  {_link_app()}\n\n"
+    )
 
 
 def _send(to: str, subject: str, body: str) -> None:
@@ -47,8 +62,11 @@ def send_confirmation(
     location: str = "",
     pay_link: str = "",
     prima_volta: bool = False,
+    app_link: str = "",
 ) -> None:
-    studio = _cfg()["studio_name"]
+    cfg = _cfg()
+    studio = cfg["studio_name"]
+    link_app = app_link or _link_app(cfg)
 
     if mode == "online":
         dove = (
@@ -80,13 +98,22 @@ def send_confirmation(
 
     pagamento = f"Puoi pagare qui: {pay_link}\n\n" if pay_link else ""
 
+    ritorno = (
+        "La prossima volta, per vedere le lezioni in programma e prenotare, "
+        "ti basta cliccare qui:\n\n"
+        f"  {link_app}\n\n"
+        "Salva questo link tra i preferiti, così lo ritrovi facilmente.\n\n"
+        if link_app
+        else ""
+    )
+
     body = f"""Ciao {name},
 
 il tuo posto per {title} di {date_str} alle {time_str} è confermato.
 
 {dove}
 
-{avviso_prova}{payment_note}{pagamento}Se non riesci a venire fammelo sapere rispondendo a questa mail.
+{avviso_prova}{payment_note}{pagamento}{ritorno}Se non riesci a venire fammelo sapere rispondendo a questa mail.
 
 A presto,
 {studio}
@@ -105,7 +132,9 @@ def send_cancellation(
 
 ho annullato la tua prenotazione per {title} del {date_str} alle {time_str}.
 
-Se è stato un errore scrivimi per prenotare nuovamente.
+Se è stato un errore puoi prenotare di nuovo da qui:
+
+  {_link_app()}
 
 {studio}
 """
@@ -138,7 +167,7 @@ ho registrato il tuo pagamento di € {amount_eur:.2f}{metodo} per {credits} {pa
 
 {residuo}
 
-Grazie,
+{_prenota()}Grazie,
 {studio}
 """
     _send(to, f"Pagamento registrato — {categoria}", body)
@@ -158,13 +187,13 @@ def send_trial_gift(
             f"  {pay_base}/{price_package:.2f}EUR\n\n"
             f"Oppure, se preferisci, puoi acquistare le lezioni di volta in volta "
             f"a € {price_single:.2f} l'una:\n"
-            f"  {pay_base}/{price_single:.2f}EUR\n"
+            f"  {pay_base}/{price_single:.2f}EUR\n\n"
         )
     elif package_credits:
         offerta = (
             f"Se vorrai continuare puoi acquistare un pacchetto da "
             f"{package_credits} lezioni a € {price_package:.2f}, oppure le "
-            f"lezioni di volta in volta a € {price_single:.2f} l'una.\n"
+            f"lezioni di volta in volta a € {price_single:.2f} l'una.\n\n"
         )
     else:
         offerta = ""
@@ -175,8 +204,7 @@ benvenuta in {categoria}. Essendo la tua prima volta con me ho deciso di regalar
 
   {categoria} — {date_str} alle {time_str}
 
-{offerta}
-Grazie per aver praticato con me,
+{offerta}{_prenota()}Grazie per aver praticato con me,
 {studio}
 """
     _send(to, "Grazie per aver praticato con me", body)
@@ -238,6 +266,37 @@ Grazie per aver scelto di praticare con me,
     _send(to, f"Pacchetto lezioni registrate — {categoria}", body)
 
 
+def send_package_finished(
+    to: str, name: str, categoria: str, credits: int,
+    price: float, pay_link: str = "",
+) -> None:
+    """Invito a riacquistare: il pacchetto di registrazioni è terminato."""
+    studio = _cfg()["studio_name"]
+    if pay_link:
+        rinnovo = (
+            f"Se vuoi continuare a praticare con me puoi acquistarne un altro "
+            f"da {credits} lezioni a € {price:.2f}:\n\n"
+            f"  {pay_link}\n\n"
+            "Dopo il pagamento aggiorno io il tuo saldo e continuerai a ricevere "
+            "le registrazioni via mail dopo ogni lezione live.\n\n"
+        )
+    else:
+        rinnovo = (
+            "Se vuoi continuare a praticare con me rispondi a questa mail e ti "
+            "mando le indicazioni per acquistare un nuovo pacchetto.\n\n"
+        )
+    body = f"""Ciao {name},
+
+con l'ultima registrazione che ti ho mandato hai concluso il tuo pacchetto di {credits} lezioni registrate di {categoria}.
+
+{rinnovo}Grazie per aver praticato con me,
+{studio}
+"""
+    _send(
+        to, f"Il tuo pacchetto di lezioni registrate di {categoria} è terminato", body
+    )
+
+
 def send_package_request_admin(
     name: str, email: str, categoria: str, credits: int, price: float,
 ) -> None:
@@ -265,7 +324,7 @@ def send_periodic_receipt(
 
 ho registrato il tuo pagamento di € {amount_eur:.2f}{metodo} per il pacchetto periodico di {categoria}, valido per {periodo}.
 
-Grazie,
+{_prenota()}Grazie,
 {studio}
 """
     _send(to, f"Pacchetto periodico registrato — {categoria}", body)
