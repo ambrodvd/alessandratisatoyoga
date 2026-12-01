@@ -1,4 +1,6 @@
-"""Acquisto di un pacchetto di lezioni registrate."""
+"""Acquisto di un pacchetto di lezioni registrate (anche gratuito, come regalo)."""
+
+from datetime import date
 
 import streamlit as st
 
@@ -18,10 +20,11 @@ if categories.empty:
     st.info("Nessun pacchetto disponibile al momento.")
     st.stop()
 
+# i pacchetti a 0 € sono lezioni regalo: basta che abbiano un numero di lezioni
 pacchetti = categories[
     categories["category_id"].isin(in_vendita)
     & (categories["package_credits"] > 0)
-    & (categories["price_package"] > 0)
+    & (categories["price_package"] >= 0)
 ]
 
 if pacchetti.empty:
@@ -35,10 +38,10 @@ if pacchetti.empty:
 
 def etichetta(cid: str) -> str:
     r = pacchetti[pacchetti["category_id"] == cid].iloc[0]
-    return (
-        f"**{r['name']}** — {int(r['package_credits'])} lezioni registrate  ·  "
-        f"_€ {r['price_package']:.2f}_"
-    )
+    n = int(r["package_credits"])
+    lezioni = "lezione registrata" if n == 1 else "lezioni registrate"
+    prezzo = "Gratis" if float(r["price_package"]) <= 0 else f"€ {r['price_package']:.2f}"
+    return f"**{r['name']}** — {n} {lezioni}  ·  _{prezzo}_"
 
 
 scelta = st.radio(
@@ -49,6 +52,7 @@ scelta = st.radio(
     key="scelta_pacchetto",
 )
 pack = pacchetti[pacchetti["category_id"] == scelta].iloc[0]
+gratis = float(pack["price_package"]) <= 0
 
 st.divider()
 
@@ -72,6 +76,23 @@ def nome_valido(valore: str) -> str:
     return ""
 
 
+def gia_ricevuto(email: str, category_id: str) -> bool:
+    """True se questa email ha già ottenuto il pacchetto gratuito di questa categoria."""
+    try:
+        pagamenti = data.load_payments()
+    except Exception:
+        return False
+    if pagamenti.empty:
+        return False
+    return bool(
+        (
+            (pagamenti["email"] == email)
+            & (pagamenti["category_id"] == str(category_id))
+            & (pagamenti["method"].astype(str) == "Omaggio")
+        ).any()
+    )
+
+
 # =============================================================
 # FORM
 # =============================================================
@@ -84,10 +105,14 @@ with st.form("package_form"):
     )
     email = st.text_input("Email")
     consent = st.checkbox(
-        "Acconsento al trattamento dei miei dati per la gestione dell'acquisto."
+        "Acconsento al trattamento dei miei dati per la gestione della richiesta."
+        if gratis
+        else "Acconsento al trattamento dei miei dati per la gestione dell'acquisto."
     )
     submitted = st.form_submit_button(
-        "Acquista il pacchetto", type="primary", width="stretch"
+        "Ricevi la lezione" if gratis else "Acquista il pacchetto",
+        type="primary",
+        width="stretch",
     )
 
 if submitted:
@@ -98,7 +123,59 @@ if submitted:
         st.error("Inserisci un indirizzo email valido.")
     elif not consent:
         st.error("Devi accettare l'informativa per procedere.")
+    elif gratis:
+        # ---------- pacchetto gratuito: saldo caricato subito ----------
+        nome_pulito = " ".join(name.split()).title()
+        email_pulita = data.norm_email(email)
+        crediti = int(pack["package_credits"])
+
+        if gia_ricevuto(email_pulita, scelta):
+            st.info(
+                "Ti sei già iscritto/a a questa lezione: riceverai la "
+                "registrazione via mail."
+            )
+            st.stop()
+
+        try:
+            data.add_package_request(email_pulita, nome_pulito, scelta)
+        except Exception:
+            pass
+
+        try:
+            data.add_payment(
+                email=email_pulita, name=nome_pulito, category_id=scelta,
+                credits=crediti, amount_eur=0.0,
+                date_str=date.today().isoformat(),
+                method="Omaggio", note="pacchetto gratuito",
+            )
+        except Exception:
+            st.error("Non sono riuscito a registrare la richiesta. Riprova tra un momento.")
+            st.stop()
+
+        try:
+            mailer.send_gift_request_admin(
+                name=nome_pulito, email=email_pulita,
+                categoria=pack["name"], credits=crediti,
+            )
+        except Exception:
+            pass  # l'avviso allo studio non blocca l'utente
+
+        st.success(f"Iscrizione ricevuta — {pack['name']}.")
+        st.markdown("Riceverai il link alla registrazione via mail.")
+
+        try:
+            mailer.send_gift_confirmation(
+                to=email_pulita, name=nome_pulito,
+                categoria=pack["name"], credits=crediti,
+            )
+            st.caption(
+                "Ti ho mandato una mail di conferma. Se non la trovi, "
+                "controlla nello spam e segnala il messaggio come attendibile."
+            )
+        except Exception:
+            pass
     else:
+        # ---------- pacchetto a pagamento ----------
         nome_pulito = " ".join(name.split()).title()
         email_pulita = data.norm_email(email)
         prezzo = float(pack["price_package"])

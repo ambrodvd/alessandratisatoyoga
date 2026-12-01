@@ -2305,10 +2305,11 @@ with tab_pack:
 
         def _label_pack(cid: str) -> str:
             r = categories[categories["category_id"] == cid].iloc[0]
-            return (
-                f"{r['name']} · {int(r['package_credits'])} lezioni · "
-                f"€ {r['price_package']:.2f}"
+            prezzo = (
+                "Gratis" if float(r["price_package"]) <= 0
+                else f"€ {r['price_package']:.2f}"
             )
+            return f"{r['name']} · {int(r['package_credits'])} lezioni · {prezzo}"
 
         # qui la selezione iniziale è quella già salvata: mostra cosa è in vendita ora
         scelte = st.pills(
@@ -2320,17 +2321,21 @@ with tab_pack:
             key="pack_cats_pills",
         )
 
-        senza_prezzo = [
+        senza_lezioni = [
             c for c in scelte
-            if categories.loc[categories["category_id"] == c, "price_package"].iloc[0] <= 0
-            or categories.loc[categories["category_id"] == c, "package_credits"].iloc[0] <= 0
+            if categories.loc[categories["category_id"] == c, "package_credits"].iloc[0] <= 0
         ]
-        if senza_prezzo:
+        if senza_lezioni:
             st.warning(
-                "Queste categorie non hanno prezzo o numero di lezioni del "
+                "Queste categorie non hanno il numero di lezioni del "
                 "pacchetto e non verranno mostrate: "
-                + ", ".join(_label_pack(c) for c in senza_prezzo)
+                + ", ".join(_label_pack(c) for c in senza_lezioni)
             )
+        st.caption(
+            "Un pacchetto con prezzo 0 € compare come «Gratis»: chi si iscrive "
+            "riceve subito il saldo (pagamento «Omaggio») e trovi la persona tra "
+            "quelle con saldo positivo nella scheda delle registrazioni."
+        )
 
         if st.button("Salva", type="primary", key="pack_save"):
             salvato = False
