@@ -318,21 +318,18 @@ def send_gift_confirmation(
     to: str, name: str, categoria: str, credits: int,
 ) -> None:
     """Conferma all'utente dell'iscrizione a un pacchetto gratuito."""
-    studio = _cfg()["studio_name"]
-    cosa = (
-        "la lezione registrata" if credits == 1
-        else f"le {credits} lezioni registrate"
-    )
-    body = f"""Ciao {name},
+    nome = (name.split() or [""])[0]
+    body = f"""Ciao {nome},
 
-grazie per esserti iscritto/a a {categoria}: è un mio regalo.
+Sono contenta che tu voglia praticare con me. Questa lezione è un mio regalo e la riceverai registrata via mail, con il link per vederla su YouTube.
 
-Riceverai {cosa} via mail, con il link per vederla su YouTube.
+Se vuoi continuare a praticare con me puoi prenotare una lezione online o acquistare un pacchetto di registrazioni al link:
+
+  {_link_app()}
 
 Se non trovi la mail, controlla la tua cartella SPAM o Promozioni e salvala in Posta in arrivo, oppure contattami via mail.
 
-A presto,
-{studio}
+Alessandra
 """
     _send(to, f"Iscrizione confermata — {categoria}", body)
 
