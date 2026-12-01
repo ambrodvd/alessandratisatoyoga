@@ -172,8 +172,12 @@ if submitted:
                 "Ti ho mandato una mail di conferma. Se non la trovi, "
                 "controlla nello spam e segnala il messaggio come attendibile."
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            st.warning(
+                "Iscrizione registrata, ma la mail di conferma non è partita "
+                f"({type(exc).__name__}: {exc}). Riceverai comunque la "
+                "registrazione via mail."
+            )
     else:
         # ---------- pacchetto a pagamento ----------
         nome_pulito = " ".join(name.split()).title()
