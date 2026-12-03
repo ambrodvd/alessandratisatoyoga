@@ -35,6 +35,14 @@ def _prenota() -> str:
     )
 
 
+def _altre_lezioni() -> str:
+    """Frase standard per le mail con registrazione: rimanda alle altre lezioni e pacchetti."""
+    return (
+        "Per vedere le altre lezioni e gli altri pacchetti vai qui:\n\n"
+        f"  {_link_app()}\n\n"
+    )
+
+
 def _send(to: str, subject: str, body: str) -> None:
     cfg = _cfg()
     msg = EmailMessage()
@@ -218,23 +226,29 @@ trovi la registrazione al seguente link:
 
   {link}
 
-Grazie per aver praticato con me,
+{_altre_lezioni()}Grazie per aver praticato con me,
 {studio}
 """
     _send(to, f"La registrazione di {categoria} del {date_str} è online", body)
 
 
 def send_recording_share(
-    to: str, name: str, categoria: str, date_str: str, link: str
+    to: str, name: str, categoria: str, date_str: str, link: str,
+    regalo: bool = False,
 ) -> None:
     studio = _cfg()["studio_name"]
+    intro = (
+        f"questa registrazione di {categoria} è un mio regalo, puoi vederla al seguente link:"
+        if regalo
+        else f"puoi vedere la registrazione di {categoria} al seguente link:"
+    )
     body = f"""Ciao {name},
 
-puoi vedere la registrazione di {categoria} al seguente link:
+{intro}
 
   {link}
 
-Grazie e a presto,
+{_altre_lezioni()}Grazie e a presto,
 {studio}
 """
     _send(to, f"La registrazione di {categoria} del {date_str}", body)
